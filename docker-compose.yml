@@ -1,0 +1,172 @@
+version: "3.8"
+
+networks:
+  backend:
+    driver: bridge
+
+services:
+  db:
+    image: postgres:15
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_USER: postgres
+      POSTGRES_DB: notes
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    networks:
+      - backend
+
+  notes1:
+    build:
+      context: ./service
+      dockerfile: Dockerfile
+    environment:
+      DSN: postgres://postgres:postgres@db:5432/notes?sslmode=disable
+      SERVICE_ID: 1
+    depends_on:
+      - db
+    networks:
+      - backend
+
+  notes2:
+    build:
+      context: ./service
+      dockerfile: Dockerfile
+    environment:
+      DSN: postgres://postgres:postgres@db:5432/notes?sslmode=disable
+      SERVICE_ID: 2
+    depends_on:
+      - db
+    networks:
+      - backend
+
+  notes3:
+    build:
+      context: ./service
+      dockerfile: Dockerfile
+    environment:
+      DSN: postgres://postgres:postgres@db:5432/notes?sslmode=disable
+      SERVICE_ID: 3
+    depends_on:
+      - db
+    networks:
+      - backend
+
+  lb:
+    build:
+      context: ./lb
+      dockerfile: Dockerfile
+    container_name: lb
+    ports:
+      - "8080:8080"
+      - "8081:8081"
+    depends_on:
+      - notes1
+      - notes2
+      - notes3
+    networks:
+      - backend
+
+  nginx:
+    image: nginx:stable
+    ports:
+      - "443:443"
+      - "80:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/certs:/etc/nginx/certs:ro
+    depends_on:
+      - lb
+    networks:
+      - backend
+
+  email-service:
+    build:
+      context: ./email-service
+      dockerfile: Dockerfile
+    environment:
+      DSN: postgres://postgres:postgres@db:5432/notes?sslmode=disable
+      EMAIL_ADDRESS: notes@example.com
+    depends_on:
+      - db
+    networks:
+      - backend
+
+  notes1-sidecar:
+    build:
+      context: ./sidecar
+      dockerfile: Dockerfile
+    container_name: notes1-sidecar
+    ports:
+      - "8443:8443"
+    command: ["-listen", ":8443", "-target", "notes1:8000", "-cert", "/certs/server.crt", "-key", "/certs/server.key", "-service", "notes1"]
+    volumes:
+      - ./certs:/certs:ro
+    depends_on:
+      - notes1
+    networks:
+      - backend
+
+  notes2-sidecar:
+    build:
+      context: ./sidecar
+      dockerfile: Dockerfile
+    container_name: notes2-sidecar
+    ports:
+      - "8444:8443"
+    command: ["-listen", ":8443", "-target", "notes2:8000", "-cert", "/certs/server.crt", "-key", "/certs/server.key", "-service", "notes2"]
+    volumes:
+      - ./certs:/certs:ro
+    depends_on:
+      - notes2
+    networks:
+      - backend
+
+  notes3-sidecar:
+    build:
+      context: ./sidecar
+      dockerfile: Dockerfile
+    container_name: notes3-sidecar
+    ports:
+      - "8445:8443"
+    command: ["-listen", ":8443", "-target", "notes3:8000", "-cert", "/certs/server.crt", "-key", "/certs/server.key", "-service", "notes3"]
+    volumes:
+      - ./certs:/certs:ro
+    depends_on:
+      - notes3
+    networks:
+      - backend
+
+  email-sidecar:
+    build:
+      context: ./sidecar
+      dockerfile: Dockerfile
+    container_name: email-sidecar
+    ports:
+      - "8446:8443"
+    command: ["-listen", ":8443", "-target", "email-service:8000", "-cert", "/certs/server.crt", "-key", "/certs/server.key", "-service", "email-service"]
+    volumes:
+      - ./certs:/certs:ro
+    depends_on:
+      - email-service
+    networks:
+      - backend
+
+  sidecar-orchestrator:
+    build:
+      context: ./sidecar-orchestrator
+      dockerfile: Dockerfile
+    container_name: sidecar-orchestrator
+    ports:
+      - "9090:9090"
+    command: ["-port", ":9090", "-cert-dir", "/certs", "-output", "/configs"]
+    volumes:
+      - ./certs:/certs:ro
+      - ./sidecar-configs:/configs
+    networks:
+      - backend
+
+volumes:
+  pgdata:

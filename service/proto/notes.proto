@@ -1,0 +1,23 @@
+syntax = "proto3";
+package notes;
+
+option go_package = "service/proto;proto";
+
+message Note {
+  string id = 1;
+  string description = 2;
+}
+
+message IdRequest {
+  string id = 1;
+}
+
+message Empty {}
+
+service Notes {
+  rpc Create(Note) returns (Empty);
+  rpc Get(IdRequest) returns (Note);
+  rpc List(Empty) returns (stream Note);
+  rpc Update(Note) returns (Empty);
+  rpc Delete(IdRequest) returns (Empty);
+}
